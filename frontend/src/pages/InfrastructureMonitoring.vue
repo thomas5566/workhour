@@ -458,6 +458,9 @@ export default {
         ipsec_vpn_tunnels: "IPsec VPN",
         ssl_vpn_state: "SSL VPN 狀態",
         ha_mode: "HA 模式",
+        sdwan_latency: "PEPLINK 延遲",
+        sdwan_jitter: "PEPLINK 封包抖動",
+        sdwan_packet_loss: "PEPLINK 封包遺失",
         description: "設備資訊",
         ping: "ICMP Ping",
       }[key] || (key.startsWith("disk_usage:")
@@ -481,6 +484,8 @@ export default {
         || key.startsWith("disk_usage:")
         || key.startsWith("volume_usage:")) return `${value}%`;
       if (key === "storage_utilization") return `${value}%`;
+      if (["sdwan_latency", "sdwan_jitter"].includes(key)) return `${value} ms`;
+      if (key === "sdwan_packet_loss") return `${value}%`;
       if (key.startsWith("disk_temperature:")) return `${value}°C`;
       if (key.endsWith("_bytes")) {
         const bytes = Number(value);

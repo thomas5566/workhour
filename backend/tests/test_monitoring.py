@@ -135,6 +135,27 @@ def test_fortigate_health_uses_only_supported_zabbix_items(monkeypatch) -> None:
                 "units": "uptime", "status": "0", "state": "0",
             },
             {
+                "hostid": "7",
+                "key_": "sdwan_health.latency[fgVWLHealthCheckLinkLatency.4]",
+                "lastvalue": "6.548",
+                "lastclock": str(int(datetime.now(UTC).timestamp())),
+                "units": "ms", "status": "0", "state": "0",
+            },
+            {
+                "hostid": "7",
+                "key_": "sdwan_health.jitter[fgVWLHealthCheckLinkJitter.4]",
+                "lastvalue": "0.895",
+                "lastclock": str(int(datetime.now(UTC).timestamp())),
+                "units": "ms", "status": "0", "state": "0",
+            },
+            {
+                "hostid": "7",
+                "key_": "sdwan_health.loss[fgVWLHealthCheckLinkPacketLoss.4]",
+                "lastvalue": "0.000",
+                "lastclock": str(int(datetime.now(UTC).timestamp())),
+                "units": "%", "status": "0", "state": "0",
+            },
+            {
                 "hostid": "7", "key_": "wc.mem.usage[x]", "lastvalue": "99",
                 "units": "%", "status": "0", "state": "1",
             },
@@ -149,6 +170,9 @@ def test_fortigate_health_uses_only_supported_zabbix_items(monkeypatch) -> None:
         "hostname": "branch-fw",
         "memory": 49,
         "uptime_seconds": 3600,
+        "sdwan_latency": 6.55,
+        "sdwan_jitter": 0.9,
+        "sdwan_packet_loss": 0.0,
     }
     assert "private-zabbix-token" not in result[0].model_dump_json()
 
@@ -413,6 +437,63 @@ def test_high_problem_collection_is_unbounded_and_includes_all_hosts(monkeypatch
     assert problem_params["severities"] == [4, 5]
     assert "limit" not in problem_params
     assert result[0].host_name == "FortiGate, VM-01"
+
+
+def test_durable_alerts_add_only_fortigate_sdwan_quality_warning(monkeypatch) -> None:
+    settings = Settings(
+        **BASE_SETTINGS,
+        ZABBIX_URL="https://zabbix.example.com/api_jsonrpc.php",
+        ZABBIX_TOKEN="private-zabbix-token",
+        _env_file=None,
+    )
+
+    problems = [
+        {
+            "eventid": "601", "objectid": "61",
+            "name": "WANQuality wan1 latency is high", "severity": "2",
+            "clock": "1700000000", "acknowledged": "0",
+        },
+        {
+            "eventid": "602", "objectid": "62",
+            "name": "CPU is high", "severity": "2",
+            "clock": "1700000001", "acknowledged": "0",
+        },
+        {
+            "eventid": "603", "objectid": "63",
+            "name": "Disk failed", "severity": "4",
+            "clock": "1700000002", "acknowledged": "0",
+        },
+    ]
+    triggers = [
+        {
+            "triggerid": "61", "status": "0",
+            "hosts": [{"hostid": "7", "name": "FortiGate-Branch"}],
+            "items": [{
+                "key_": "sdwan_health.latency[fgVWLHealthCheckLinkLatency.4]",
+                "status": "0",
+            }],
+        },
+        {
+            "triggerid": "62", "status": "0",
+            "hosts": [{"hostid": "7", "name": "FortiGate-Branch"}],
+            "items": [{"key_": "vdom.cpu.usage[root]", "status": "0"}],
+        },
+        {
+            "triggerid": "63", "status": "0",
+            "hosts": [{"hostid": "8", "name": "VM-01"}],
+            "items": [{"key_": "vfs.dev.read.await[sda]", "status": "0"}],
+        },
+    ]
+
+    def fake_call(_: Settings, method: str, __: dict[str, Any]) -> tuple[Any, int]:
+        return (problems, 2) if method == "problem.get" else (triggers, 2)
+
+    monkeypatch.setattr(monitoring, "_zabbix_call", fake_call)
+    result = monitoring.get_durable_alert_problems(settings)
+
+    assert [problem.event_id for problem in result] == ["601", "603"]
+    assert result[0].record_history is True
+    assert result[1].record_history is False
 
 
 def test_peplink_health_includes_missing_and_monitored_hosts(monkeypatch) -> None:

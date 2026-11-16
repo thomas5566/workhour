@@ -401,15 +401,17 @@ def _problem(
     occurred_at: datetime,
     *,
     message: str = "CPU utilization is high",
+    record_history: bool = False,
 ) -> MonitoringProblem:
     return MonitoringProblem(
         event_id=event_id,
         host_name="VM-01",
         severity=severity,
-        severity_label={3: "Average", 4: "High", 5: "Disaster"}[severity],
+        severity_label={2: "Warning", 3: "Average", 4: "High", 5: "Disaster"}[severity],
         occurred_at=occurred_at,
         acknowledged=False,
         message=message,
+        record_history=record_history,
     )
 
 
@@ -435,6 +437,23 @@ def test_alert_log_repository_keeps_only_high_and_deduplicates(db: Session) -> N
     assert records[0].event_id == "high"
     assert records[0].message == "CPU remains high"
     assert records[0].resolved_at is None
+
+
+def test_alert_log_repository_keeps_explicitly_approved_warning(db: Session) -> None:
+    occurred_at = datetime(2026, 11, 16, 2, 0, tzinfo=UTC)
+
+    created = alert_log_crud.synchronize_alert_logs(
+        db,
+        [
+            _problem("ordinary-warning", 2, occurred_at),
+            _problem("sdwan-warning", 2, occurred_at, record_history=True),
+        ],
+        occurred_at,
+    )
+
+    records = list(db.scalars(select(MonitoringAlertLog)))
+    assert created == 1
+    assert [record.event_id for record in records] == ["sdwan-warning"]
 
 
 def test_alert_log_repository_closes_and_records_recurrence(db: Session) -> None:

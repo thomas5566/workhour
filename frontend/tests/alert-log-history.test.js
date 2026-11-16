@@ -41,5 +41,6 @@ describe("AlertLogHistory", () => {
     expect(wrapper.text()).toContain("VM-01");
     expect(wrapper.text()).toContain("CPU utilization is high");
     expect(wrapper.text()).toContain("持續中");
+    expect(wrapper.text()).toContain("FortiGate SD-WAN 網路品質 Warning");
   });
 });

@@ -85,6 +85,9 @@ class MonitoringProblem(BaseModel):
     # Exact trigger associations prevent text matching from hiding unrelated alarms.
     host_ids: list[str] = Field(default_factory=list)
     item_keys: list[str] = Field(default_factory=list)
+    # Durable history normally starts at High.  Selected, audited Warning
+    # classes can opt in without exposing this internal policy flag to clients.
+    record_history: bool = Field(default=False, exclude=True)
 
 
 class MssqlMetric(BaseModel):

@@ -2,8 +2,9 @@
   <section class="alert-history" aria-labelledby="alert-history-title">
     <header class="heading">
       <div>
-        <p class="eyebrow">HIGH AND ABOVE HISTORY</p>
-        <h2 id="alert-history-title">High 等級以上告警紀錄</h2>
+        <p class="eyebrow">DURABLE ALERT HISTORY</p>
+        <h2 id="alert-history-title">告警紀錄</h2>
+        <small>High 等級以上，以及 FortiGate SD-WAN 網路品質 Warning</small>
       </div>
       <span>共 {{ total }} 筆</span>
     </header>
@@ -43,7 +44,7 @@
           </tr>
         </tbody>
       </table>
-      <p v-else-if="!loading" class="empty">查詢範圍內沒有 High 或 Disaster 告警紀錄。</p>
+      <p v-else-if="!loading" class="empty">查詢範圍內沒有符合留存規則的告警紀錄。</p>
     </div>
 
     <nav v-if="total > limit" class="pager" aria-label="告警紀錄分頁">
@@ -135,6 +136,7 @@ export default {
 .alert-history { padding: 0 0 2rem; }
 .heading { display: flex; align-items: end; justify-content: space-between; margin: 1.5rem 0 1rem; }
 .heading h2 { margin: .2rem 0 0; color: #0f2745; }
+.heading small { display: block; margin-top: .25rem; color: #6b778c; }
 .eyebrow { margin: 0; color: #5575a4; font-size: .75rem; letter-spacing: .12em; }
 .filters { display: grid; grid-template-columns: repeat(2, minmax(180px, 1fr)) minmax(240px, 2fr) auto auto; gap: .75rem; align-items: end; padding: 1rem; background: white; border: 1px solid #d7e0ec; border-radius: 12px; }
 .filters label { display: grid; gap: .35rem; color: #536781; font-size: .82rem; }
@@ -147,6 +149,8 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: .8rem; border-bottom: 1px solid #e0e7f0; text-align: left; vertical-align: top; white-space: nowrap; }
 td:nth-child(4) { min-width: 280px; white-space: normal; }
 .severity { display: inline-block; padding: .2rem .5rem; border-radius: 999px; color: white; }
+.severity-2 { background: #d99a00; }
+.severity-3 { background: #e66a1f; }
 .severity-4 { background: #e12d39; }
 .severity-5 { background: #991b1b; }
 .empty, .error { padding: 1rem; margin: 0; }

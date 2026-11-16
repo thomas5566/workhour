@@ -30,7 +30,7 @@ def test_collector_persists_a_complete_high_alert_snapshot(monkeypatch) -> None:
         alert_logging.monitoring, "get_branch_peplink_health", lambda _: []
     )
     monkeypatch.setattr(
-        alert_logging.monitoring, "get_high_problems", lambda _: [problem]
+        alert_logging.monitoring, "get_durable_alert_problems", lambda _: [problem]
     )
     monkeypatch.setattr(
         alert_logging.monitoring,
@@ -111,7 +111,7 @@ def test_collector_excludes_only_page_derived_cpu_and_memory(monkeypatch) -> Non
         alert_logging.monitoring, "get_branch_peplink_health", lambda _: []
     )
     monkeypatch.setattr(
-        alert_logging.monitoring, "get_high_problems", lambda _: [zabbix_cpu]
+        alert_logging.monitoring, "get_durable_alert_problems", lambda _: [zabbix_cpu]
     )
     monkeypatch.setattr(
         alert_logging.monitoring,
@@ -160,7 +160,7 @@ def test_collector_persists_local_synology_sensor_alert(monkeypatch) -> None:
         alert_logging.monitoring, "get_branch_peplink_health", lambda _settings: []
     )
     monkeypatch.setattr(
-        alert_logging.monitoring, "get_high_problems", lambda _settings: []
+        alert_logging.monitoring, "get_durable_alert_problems", lambda _settings: []
     )
     monkeypatch.setattr(
         alert_logging.monitoring, "apply_branch_wan_rules", lambda problems, _: problems

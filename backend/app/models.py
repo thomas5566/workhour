@@ -217,7 +217,7 @@ class IpCamList(IdMixin, Base):
 
 
 class MonitoringAlertLog(IdMixin, TimestampMixin, Base):
-    """Persist one row for each continuous High-or-higher alert incident."""
+    """Persist High-or-higher incidents and explicitly approved Warning classes."""
 
     __tablename__ = "monitoring_alert_log"
 

@@ -30,7 +30,7 @@ def list_alert_logs(
     offset: PageOffset = 0,
     limit: PageLimit = 100,
 ) -> AlertLogPage:
-    """Search durable High-or-Disaster events by time and message text."""
+    """Search durable High-or-higher and approved Warning event history."""
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

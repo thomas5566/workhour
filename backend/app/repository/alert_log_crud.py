@@ -19,7 +19,7 @@ def synchronize_alert_logs(
     qualifying = {
         f"{problem.source}:{problem.event_id}": problem
         for problem in problems
-        if problem.severity >= HIGH_SEVERITY
+        if problem.severity >= HIGH_SEVERITY or problem.record_history
     }
     active = list(
         db.scalars(

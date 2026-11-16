@@ -182,6 +182,14 @@ FORTIGATE_ITEM_PREFIXES = {
     "vpn.tunnel.active[": "ipsec_vpn_tunnels",
     "vpn.ssl.state[": "ssl_vpn_state",
     "ha.mode[": "ha_mode",
+    # Support the existing SNMP-derived collectors and the official HTTP
+    # template. Host LLD macros restrict these values to WANQuality / wan1.
+    "sdwan_health.latency[": "sdwan_latency",
+    "sdwan_health.jitter[": "sdwan_jitter",
+    "sdwan_health.loss[": "sdwan_packet_loss",
+    "fgate.sdwan_health.latency[": "sdwan_latency",
+    "fgate.sdwan_health.jitter[": "sdwan_jitter",
+    "fgate.sdwan_health.loss[": "sdwan_packet_loss",
 }
 
 
@@ -199,7 +207,7 @@ def _metric_name(item_key: str) -> str | None:
 
 
 def _metric_value(value: Any, units: str) -> int | float | str | None:
-    if units in {"%", "uptime"} or value == "0" or str(value).isdigit():
+    if units in {"%", "ms", "uptime"} or value == "0" or str(value).isdigit():
         try:
             return int(value)
         except (TypeError, ValueError):
@@ -1492,6 +1500,34 @@ def get_high_problems(settings: Settings) -> list[MonitoringProblem]:
     return _get_zabbix_problems(settings, HIGH_SEVERITIES)
 
 
+FORTIGATE_SDWAN_QUALITY_ITEM = re.compile(
+    r"^(?:fgate\.)?sdwan_health\.(?:latency|jitter|loss)\[",
+    re.IGNORECASE,
+)
+
+
+def get_durable_alert_problems(settings: Settings) -> list[MonitoringProblem]:
+    """Return High+ incidents plus FortiGate SD-WAN quality Warnings.
+
+    The item-key allowlist avoids persisting every Zabbix Warning and keeps the
+    original High-or-higher history policy intact for unrelated equipment.
+    """
+    problems = _get_zabbix_problems(settings, WARNING_SEVERITIES)
+    durable: list[MonitoringProblem] = []
+    for problem in problems:
+        if problem.severity >= 4:
+            durable.append(problem)
+            continue
+        is_fortigate = "fortigate" in problem.host_name.casefold()
+        is_sdwan_quality = any(
+            FORTIGATE_SDWAN_QUALITY_ITEM.match(item_key)
+            for item_key in problem.item_keys
+        )
+        if is_fortigate and is_sdwan_quality:
+            durable.append(problem.model_copy(update={"record_history": True}))
+    return durable
+
+
 def get_warning_problems(settings: Settings) -> list[MonitoringProblem]:
     """Return active Warning-or-higher Zabbix problems and their source hosts."""
     try:
@@ -1740,6 +1776,15 @@ def build_monitoring_summary(settings: Settings) -> MonitoringSummary:
     except (HTTPError, URLError, TimeoutError, ValueError) as error:
         synology_nas = []
         synology_nas_error = _connection_failure_message("Synology NAS monitoring", error)
+    for firewall in firewalls:
+        related_problems = [
+            problem for problem in problems if firewall.host_id in problem.host_ids
+        ]
+        if related_problems:
+            firewall.status = "degraded"
+            firewall.message = (
+                f"Zabbix 有 {len(related_problems)} 筆 Warning 等級以上未結事件"
+            )
     for integration in integrations:
         if integration.name == "zabbix" and integration.status == "ok":
             integration.metrics["active_problems"] = len(problems)

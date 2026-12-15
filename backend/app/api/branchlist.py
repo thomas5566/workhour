@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..auth import login_manager, require_manager
+from ..auth import require_manager, require_workhour_access
 from ..repository import branch_crud
 from ..schemas import branch_list
 from .dependencies import DatabaseSession, PageLimit, PageOffset, PositivePathId
@@ -8,7 +8,7 @@ from .dependencies import DatabaseSession, PageLimit, PageOffset, PositivePathId
 router = APIRouter(
     prefix="/branchlist",
     tags=["BranchList"],
-    dependencies=[Depends(login_manager)],
+    dependencies=[Depends(require_workhour_access)],
 )
 
 

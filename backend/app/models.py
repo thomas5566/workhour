@@ -61,7 +61,8 @@ class User(IdMixin, TimestampMixin, Base):
     is_active: Mapped[bool | None] = mapped_column(Boolean(), default=True)
     is_superuser: Mapped[bool | None] = mapped_column(Boolean(), default=False)
     checklistAll_permission: Mapped[int | None] = mapped_column(Integer, default=0)
-    # Incremented whenever credentials or an explicit logout invalidates JWTs.
+    monitoring_only: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    # Incremented when a session must be revoked.
     auth_version: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )

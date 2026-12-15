@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.dependencies import DatabaseSession, PageLimit, PageOffset
-from app.auth import ManagerUser
+from app.auth import MonitoringUser
 from app.core.config import settings
 from app.repository.alert_log_crud import get_alert_logs
 from app.schemas.alert_logs import AlertLog, AlertLogPage
@@ -15,14 +15,14 @@ router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
 
 
 @router.get("/summary", response_model=MonitoringSummary)
-def get_monitoring_summary(_: ManagerUser) -> MonitoringSummary:
+def get_monitoring_summary(_: MonitoringUser) -> MonitoringSummary:
     """Return a sanitized, read-only infrastructure health snapshot."""
     return build_monitoring_summary(settings)
 
 
 @router.get("/alert-logs", response_model=AlertLogPage)
 def list_alert_logs(
-    _: ManagerUser,
+    _: MonitoringUser,
     db: DatabaseSession,
     date_from: Annotated[datetime | None, Query(alias="from")] = None,
     date_to: Annotated[datetime | None, Query(alias="to")] = None,

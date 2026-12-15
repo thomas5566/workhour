@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import auth as auth_module
+from app.api import monitoring as monitoring_api
 from app.auth import login_manager
 from app.core.hashing import Hasher
 from app.database import Base, get_db
@@ -42,6 +43,7 @@ def api_engine():
             yield session
 
     manager = SimpleNamespace(
+        monitoring_only=False,
         id=1,
         department_id=1,
         is_superuser=True,
@@ -462,18 +464,21 @@ async def test_general_it_and_admin_permission_matrix(api_engine) -> None:
         session.commit()
 
     general = SimpleNamespace(
+        monitoring_only=False,
         id=2,
         department_id=1,
         is_superuser=False,
         checklistAll_permission=0,
     )
     it_user = SimpleNamespace(
+        monitoring_only=False,
         id=3,
         department_id=1,
         is_superuser=False,
         checklistAll_permission=1,
     )
     administrator = SimpleNamespace(
+        monitoring_only=False,
         id=1,
         department_id=1,
         is_superuser=True,
@@ -648,6 +653,7 @@ async def test_expense_task_crud_and_permissions(api_engine) -> None:
         )
 
         regular_user = SimpleNamespace(
+            monitoring_only=False,
             id=2,
             department_id=1,
             is_superuser=False,
@@ -687,7 +693,9 @@ async def test_public_registration_validates_account_and_department(
         transport=transport,
         base_url="http://testserver",
     ) as client:
-        created = await client.post("/api/user/register", json=account)
+        created = await client.post(
+            "/api/user/register", json={**account, "monitoring_only": True},
+        )
         duplicate = await client.post("/api/user/register", json=account)
         invalid_department = await client.post(
             "/api/user/register",
@@ -696,11 +704,90 @@ async def test_public_registration_validates_account_and_department(
 
     assert created.status_code == 201
     assert created.json()["is_active"] is False
+    assert created.json()["monitoring_only"] is False
     assert "password" not in created.json()
     assert duplicate.status_code == 409
     assert duplicate.json() == {"detail": "Username already registered"}
     assert invalid_department.status_code == 422
     assert invalid_department.json() == {"detail": "Department does not exist"}
+
+
+@pytest.mark.anyio
+async def test_monitoring_only_account_access_and_role_changes(
+    authenticated_api_engine, monkeypatch,
+) -> None:
+    monkeypatch.setattr(monitoring_api.settings, "ZABBIX_URL", "")
+    with Session(authenticated_api_engine) as session:
+        session.add(Department(id=1, department_name="IT"))
+        session.add(User(id=1, username="admin", is_superuser=True, is_active=True))
+        session.commit()
+
+    admin_token = login_manager.create_access_token(data={"sub": "1:0"})
+    admin = {"Authorization": f"Bearer {admin_token}"}
+    password = "test-monitoring-viewer"  # pragma: allowlist secret
+    account = {
+        "username": "monitor-viewer", "fullname": "Monitoring Viewer", "department_id": 1,
+    }
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        created = await client.post(
+            "/api/user/admin",
+            headers=admin,
+            json={**account, "password": password, "monitoring_only": True},
+        )
+        assert created.status_code == 201
+        assert created.json()["monitoring_only"] is True
+        endpoint = f"/api/user/admin/{created.json()['id']}"
+
+        rejected = await client.put(
+            endpoint, headers=admin, json={**account, "checklistAll_permission": 1},
+        )
+        assert rejected.status_code == 422
+        edited = await client.put(endpoint, headers=admin, json=account)
+        assert edited.status_code == 200
+        assert edited.json()["monitoring_only"] is True
+
+        async def login_as_viewer():
+            response = await client.post(
+                "/api/user/login", data={"username": account["username"], "password": password},
+            )
+            assert response.status_code == 200
+            return response.json()
+
+        login = await login_as_viewer()
+        assert login["monitoring_only"] is True
+        viewer = {"Authorization": f"Bearer {login['token']}"}
+        for path in ("/api/monitoring/summary", "/api/monitoring/alert-logs"):
+            assert (await client.get(path, headers=viewer)).status_code == 200
+        for path in (
+            "/api/workhour/workhours", "/api/task/", "/api/expen/expens", "/api/expentask/",
+            "/api/department/", "/api/cstshop/", "/api/branchlist/", "/api/serverlist/",
+            "/api/ipcamlist/", "/api/fetnetlist/", "/api/user/my", "/api/user/",
+        ):
+            assert (await client.get(path, headers=viewer)).status_code == 403, path
+        write = await client.post(
+            "/api/fetnetlist/", headers=viewer, json={"shop_id": 1, "shop_name": "Shop"},
+        )
+        assert write.status_code == 403
+        reveal = await client.post("/api/ipcamlist/1/reveal-passwords", headers=viewer)
+        assert reveal.status_code == 403
+
+        logout = await client.post("/api/user/logout", headers=viewer)
+        assert logout.status_code == 204
+        assert (await client.get("/api/monitoring/summary", headers=viewer)).status_code == 401
+
+        login = await login_as_viewer()
+        viewer = {"Authorization": f"Bearer {login['token']}"}
+        changed = await client.put(
+            endpoint, headers=admin, json={**account, "monitoring_only": False},
+        )
+        assert changed.status_code == 200
+        assert (await client.get("/api/workhour/workhours", headers=viewer)).status_code == 401
+        login = await login_as_viewer()
+        assert login["monitoring_only"] is False
+        general = {"Authorization": f"Bearer {login['token']}"}
+        assert (await client.get("/api/workhour/workhours", headers=general)).status_code == 200
+        assert (await client.get("/api/monitoring/summary", headers=general)).status_code == 403
 
 
 @pytest.mark.anyio

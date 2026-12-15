@@ -219,10 +219,9 @@ export default {
       User.append("password", this.form.password);
       try {
         await this.LogIn(User);
-        this.$router.push("/home");
-        this.showError = false;
-        // sessionStorage.setItem("store", JSON.stringify(this.$store.state));
         window.sessionStorage.setItem("token", this.$store.getters.getToken);
+        await this.$router.push(this.$store.getters.getMonitoringOnly ? "/monitoring" : "/home");
+        this.showError = false;
       } catch {
         this.showError = true;
       }

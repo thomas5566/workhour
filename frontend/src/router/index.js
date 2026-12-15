@@ -46,12 +46,14 @@ export const IT_USER_PATHS = new Set([
 ]);
 
 export function getAccessRole(authStore = store) {
+  if (authStore.getters.getMonitoringOnly) return "monitoring";
   if (authStore.getters.getSuperUser) return "admin";
   if (authStore.getters.getchecklistAll_permission === 1) return "it";
   return "general";
 }
 
 export function canAccessPath(path, role) {
+  if (role === "monitoring") return path === "/monitoring";
   if (role === "admin") return true;
   return (role === "it" ? IT_USER_PATHS : GENERAL_USER_PATHS).has(path);
 }
@@ -223,16 +225,18 @@ router.beforeEach((to) => {
   // Clear any data-loading overlay left by the page being navigated away from.
   window.dispatchEvent(new window.Event("workhour:navigation"));
   const token = window.sessionStorage.getItem("token");
+  const role = getAccessRole();
+  const landingPage = { name: role === "monitoring" ? "InfrastructureMonitoring" : "HomePage" };
   if (to.meta.guest && token) {
-    return { name: "HomePage" };
+    return landingPage;
   }
   if (to.meta.guest) return true;
   if (!token) {
     return { name: "LoginPage", query: { redirect: to.fullPath } };
   }
   store.commit("RestoreToken", token);
-  if (!canAccessPath(to.path, getAccessRole())) {
-    return { name: "HomePage" };
+  if (!canAccessPath(to.path, role)) {
+    return landingPage;
   }
   return true;
 });

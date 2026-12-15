@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
-from ..auth import ITUser, login_manager
+from ..auth import ITUser, require_workhour_access
 from ..core.credentials import decrypt_credential
 from ..repository import ipcamlist_crud
 from ..schemas import ipcamlist
@@ -14,7 +14,7 @@ from .dependencies import DatabaseSession, PageLimit, PageOffset, PositivePathId
 router = APIRouter(
     prefix="/ipcamlist",
     tags=["IpCamList"],
-    dependencies=[Depends(login_manager)],
+    dependencies=[Depends(require_workhour_access)],
 )
 logger = logging.getLogger(__name__)
 

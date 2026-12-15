@@ -10,30 +10,81 @@
     </div>
     <div v-if="editorOpen" class="backdrop" @click.self="closeEditor"><form class="editor" @submit.prevent="save"><header><h2>{{ editingId ? "編輯使用者" : "新增使用者" }}</h2><button type="button" @click="closeEditor">×</button></header>
       <div class="fields"><label><span>帳號 *</span><input v-model.trim="form.username" required maxlength="100" autocomplete="off"></label><label><span>姓名 *</span><input v-model.trim="form.fullname" required maxlength="255"></label><label><span>部門 *</span><select v-model.number="form.department_id" required><option :value="0" disabled>請選擇部門</option><option v-for="department in departments" :key="department.id" :value="department.id">{{ department.department_name }}</option></select></label><label><span>{{ editingId ? "重設密碼（留空表示不變）" : "密碼 *" }}</span><div class="password-input"><input v-model="form.password" :required="!editingId" minlength="8" maxlength="72" :type="showTypedPassword ? 'text' : 'password'" autocomplete="new-password"><button type="button" :aria-label="showTypedPassword ? '隱藏輸入密碼' : '顯示輸入密碼'" @click="showTypedPassword = !showTypedPassword"><i :class="showTypedPassword ? 'fas fa-eye-slash' : 'fas fa-eye'"></i></button></div></label>
-        <label class="check"><input v-model="form.is_active" type="checkbox"><span>帳號啟用</span></label><label class="check"><input v-model="form.is_superuser" type="checkbox"><span>系統管理員</span></label><label class="check"><input v-model="itPermission" type="checkbox"><span>IT 使用者</span></label></div>
+        <label>
+          <span>權限</span>
+          <select v-model="selectedRole" name="role">
+            <option v-for="(label, role) in roleLabels" :key="role" :value="role">{{ label }}</option>
+          </select>
+        </label>
+        <label class="check"><input v-model="form.is_active" type="checkbox"><span>帳號啟用</span></label>
+      </div>
       <div v-if="editorError" class="notice error">{{ editorError }}</div><footer><button class="btn btn-outline-secondary" type="button" @click="closeEditor">取消</button><button class="btn btn-primary" :disabled="saving">{{ saving ? "儲存中…" : "儲存" }}</button></footer></form></div>
   </section>
 </template>
 <script>
 import { createAdminUserAPI, deleteAdminUserAPI, getDepartmentsAPI, getUserAPI, updateAdminUserAPI } from "@/service/apis";
+
+const ROLE_LABELS = {
+  general: "一般使用者",
+  monitoring: "僅查看基礎設施監控",
+  it: "IT 使用者",
+  admin: "系統管理員",
+};
+
+function accountRole(user) {
+  if (user.monitoring_only) return "monitoring";
+  if (user.is_superuser) return "admin";
+  if (user.checklistAll_permission === 1) return "it";
+  return "general";
+}
+
+function emptyForm() {
+  return {
+    username: "", fullname: "", password: "", department_id: 0,
+    is_active: true, is_superuser: false, checklistAll_permission: 0, monitoring_only: false,
+  };
+}
+
 export default {
   name: "UserManagement",
-  data: () => ({ users: [], departments: [], search: "", loading: false, editorOpen: false, editingId: null, saving: false, showTypedPassword: false, message: "", errorMessage: "", editorError: "", form: { username: "", fullname: "", password: "", department_id: 0, is_active: true, is_superuser: false, checklistAll_permission: 0 } }),
+  data: () => ({ users: [], departments: [], search: "", loading: false, editorOpen: false, editingId: null, saving: false, showTypedPassword: false, message: "", errorMessage: "", editorError: "", form: emptyForm(), roleLabels: ROLE_LABELS }),
   computed: {
     currentUserId() { return Number(this.$store.getters.getUserId); },
     filteredUsers() { const term = this.search.toLowerCase(); if (!term) return this.users; return this.users.filter((user) => [user.username, user.fullname, user.department?.department_name].some((value) => String(value || "").toLowerCase().includes(term))); },
-    itPermission: { get() { return this.form.checklistAll_permission === 1; }, set(value) { this.form.checklistAll_permission = value ? 1 : 0; } },
+    selectedRole: {
+      get() {
+        return accountRole(this.form);
+      },
+      set(role) {
+        this.form.is_superuser = role === "admin";
+        this.form.checklistAll_permission = role === "it" ? 1 : 0;
+        this.form.monitoring_only = role === "monitoring";
+      },
+    },
   },
   mounted() { this.load(); },
   methods: {
     async load() { this.loading = true; this.errorMessage = ""; try { const [users, departments] = await Promise.all([getUserAPI(), getDepartmentsAPI()]); this.users = users.data; this.departments = departments.data; } catch (error) { this.errorMessage = error.response?.data?.detail || "無法載入使用者資料。"; } finally { this.loading = false; } },
-    emptyForm() { return { username: "", fullname: "", password: "", department_id: 0, is_active: true, is_superuser: false, checklistAll_permission: 0 }; },
-    startCreate() { this.editingId = null; this.form = this.emptyForm(); this.showTypedPassword = false; this.editorError = ""; this.editorOpen = true; },
-    startEdit(user) { this.editingId = user.id; this.form = { username: user.username || "", fullname: user.fullname || "", password: "", department_id: user.department_id || 0, is_active: Boolean(user.is_active), is_superuser: Boolean(user.is_superuser), checklistAll_permission: user.checklistAll_permission || 0 }; this.showTypedPassword = false; this.editorError = ""; this.editorOpen = true; },
+    startCreate() { this.editingId = null; this.form = emptyForm(); this.showTypedPassword = false; this.editorError = ""; this.editorOpen = true; },
+    startEdit(user) {
+      this.editingId = user.id;
+      this.form = {
+        username: user.username || "", fullname: user.fullname || "", password: "",
+        department_id: user.department_id || 0, is_active: Boolean(user.is_active),
+        is_superuser: Boolean(user.is_superuser),
+        checklistAll_permission: user.checklistAll_permission || 0,
+        monitoring_only: user.monitoring_only === true,
+      };
+      this.showTypedPassword = false;
+      this.editorError = "";
+      this.editorOpen = true;
+    },
     closeEditor() { this.editorOpen = false; this.editorError = ""; },
     async save() { this.saving = true; this.editorError = ""; const payload = { ...this.form }; if (this.editingId && !payload.password) delete payload.password; try { if (this.editingId) await updateAdminUserAPI(this.editingId, payload); else await createAdminUserAPI(payload); this.closeEditor(); this.message = "使用者資料已儲存。"; await this.load(); } catch (error) { this.editorError = error.response?.data?.detail || "儲存失敗，請檢查輸入資料。"; } finally { this.saving = false; } },
     async remove(user) { if (user.id === this.currentUserId || !window.confirm(`確定刪除使用者 ${user.username}？`)) return; try { await deleteAdminUserAPI(user.id); this.message = "使用者已刪除。"; await this.load(); } catch (error) { this.errorMessage = error.response?.status === 409 ? "此使用者仍有報修或其他關聯資料，無法刪除；請改為停用帳號。" : (error.response?.data?.detail || "刪除失敗。"); } },
-    roleLabel(user) { if (user.is_superuser) return "系統管理員"; if (user.checklistAll_permission === 1) return "IT 使用者"; return "一般使用者"; },
+    roleLabel(user) {
+      return ROLE_LABELS[accountRole(user)];
+    },
   },
 };
 </script>

@@ -45,9 +45,14 @@ def test_migrations_upgrade_and_downgrade(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", database_url)
     config = _config(database_url)
 
+    command.upgrade(config, "20261002_06")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text('INSERT INTO "user" (id, username) VALUES (1, :username)'),
+                           {"username": "existing-user"})
+    engine.dispose()
     command.upgrade(config, "head")
 
-    engine = create_engine(database_url)
     inspector = inspect(engine)
     assert set(inspector.get_table_names()) == EXPECTED_TABLES
 
@@ -63,7 +68,11 @@ def test_migrations_upgrade_and_downgrade(tmp_path, monkeypatch):
         revision = connection.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert revision == "20261002_06"
+        monitoring_only = connection.execute(
+            text('SELECT monitoring_only FROM "user" WHERE id = 1')
+        ).scalar_one()
+    assert revision == "20261215_07"
+    assert monitoring_only == 0
 
     # Keep typed ORM refactors from silently drifting away from the migration
     # history used by existing deployments and fresh installations.

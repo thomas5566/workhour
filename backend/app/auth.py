@@ -48,7 +48,20 @@ def get_user(user_id: str) -> User | None:
         return user
 
 
-CurrentUser = Annotated[User, Depends(login_manager)]
+AuthenticatedUser = Annotated[User, Depends(login_manager)]
+
+
+def require_workhour_access(user: AuthenticatedUser) -> User:
+    """Limit monitoring-only accounts to the explicitly permitted APIs."""
+    if user.monitoring_only:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account has read-only monitoring access",
+        )
+    return user
+
+
+CurrentUser = Annotated[User, Depends(require_workhour_access)]
 
 
 def is_manager(user: User) -> bool:
@@ -72,6 +85,18 @@ def require_manager(user: CurrentUser) -> User:
 
 
 ManagerUser = Annotated[User, Depends(require_manager)]
+
+
+def require_monitoring_access(user: AuthenticatedUser) -> User:
+    if user.monitoring_only or is_manager(user):
+        return user
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Monitoring permission required",
+    )
+
+
+MonitoringUser = Annotated[User, Depends(require_monitoring_access)]
 
 
 def require_it_user(user: CurrentUser) -> User:

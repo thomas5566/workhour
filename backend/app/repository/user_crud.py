@@ -99,6 +99,7 @@ def create_admin_user(
         is_active=user_item.is_active,
         is_superuser=user_item.is_superuser,
         checklistAll_permission=user_item.checklistAll_permission,
+        monitoring_only=user_item.monitoring_only,
     )
     db.add(db_user)
     commit_or_rollback(db)
@@ -118,8 +119,15 @@ def update_admin_user(
     db_user.is_active = user_item.is_active
     db_user.is_superuser = user_item.is_superuser
     db_user.checklistAll_permission = user_item.checklistAll_permission
+    monitoring_changed = (
+        user_item.monitoring_only is not None
+        and user_item.monitoring_only != db_user.monitoring_only
+    )
+    if user_item.monitoring_only is not None:
+        db_user.monitoring_only = user_item.monitoring_only
     if hashed_password is not None:
         db_user.password = hashed_password
+    if hashed_password is not None or monitoring_changed:
         db_user.auth_version = (db_user.auth_version or 0) + 1
     commit_or_rollback(db)
     db.refresh(db_user)

@@ -2,10 +2,10 @@
   <!-- Main Sidebar Container -->
   <aside class="main-sidebar sidebar-dark-primary elevation-4">
     <!-- Brand Logo -->
-    <a href="/#/home" class="brand-link">
+    <router-link :to="isMonitoringOnly ? '/monitoring' : '/home'" class="brand-link">
       <img src="../assets/img/it.jpg" alt="IT Logo" class="brand-image img-circle elevation-3" style="opacity: 0.8" />
       <span class="brand-text font-weight-light">CST IT</span>
-    </a>
+    </router-link>
 
     <!-- Sidebar -->
     <div class="sidebar">
@@ -24,7 +24,7 @@
       </div> -->
 
       <!-- SidebarSearch Form -->
-      <div class="form-inline">
+      <div v-if="!isMonitoringOnly" class="form-inline">
         <div class="input-group" data-widget="sidebar-search">
           <input class="form-control form-control-sidebar" type="search" placeholder="Search" aria-label="Search" />
           <div class="input-group-append">
@@ -108,7 +108,7 @@
               </p>
             </router-link>
           </li>
-          <li class="nav-item" v-if="isAdmin">
+          <li class="nav-item" v-if="canViewMonitoring">
             <router-link to="/monitoring" class="nav-link">
               <i class="nav-icon fas fa-heartbeat"></i>
               <p>
@@ -771,7 +771,7 @@ export default {
     }
   },
   mounted() {
-    if (this.isAdmin) {
+    if (this.canViewMonitoring) {
       startMonitoringPolling();
     }
   },
@@ -788,16 +788,22 @@ export default {
       return monitoringState.criticalProblemCount;
     },
     isAdmin() {
-      return Boolean(this.$store.getters.getSuperUser);
+      return !this.isMonitoringOnly && Boolean(this.$store.getters.getSuperUser);
+    },
+    isMonitoringOnly() {
+      return this.$store.getters.getMonitoringOnly;
     },
     isITUser() {
       return this.$store.getters.getchecklistAll_permission === 1;
     },
     canUseSelfService() {
-      return this.$store.getters.isAuthenticated;
+      return !this.isMonitoringOnly && this.$store.getters.isAuthenticated;
     },
     canUseServerInventory() {
-      return this.isAdmin || this.isITUser;
+      return !this.isMonitoringOnly && (this.isAdmin || this.isITUser);
+    },
+    canViewMonitoring() {
+      return this.isAdmin || this.isMonitoringOnly;
     },
   },
 };

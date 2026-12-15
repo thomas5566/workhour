@@ -72,7 +72,7 @@ export function refreshMonitoring({ foreground = false } = {}) {
     .catch((error) => {
       monitoringState.criticalProblemCount = 0;
       monitoringState.errorMessage = error.response?.status === 403
-        ? "此頁面僅供管理員使用。"
+        ? "此帳號沒有查看基礎設施監控的權限。"
         : "監控 API 暫時無法使用，請稍後再試。";
       // Background timers must not create an unhandled rejected Promise.
       return false;

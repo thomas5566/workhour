@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Response, status
 
-from ..auth import AdminUser, CurrentUser, ManagerUser, is_manager, login_manager
+from ..auth import AdminUser, AuthenticatedUser, CurrentUser, ManagerUser, is_manager, login_manager
 from ..core.config import settings
 from ..core.hashing import DUMMY_PASSWORD_HASH, Hasher
 from ..models import User as UserModel
@@ -109,6 +109,17 @@ def _validate_user_department(db: DatabaseSession, department_id: int) -> None:
         raise HTTPException(status_code=422, detail="Department does not exist")
 
 
+def _validate_monitoring_permissions(
+    user_item: users.UserAdminCreate | users.UserAdminUpdate,
+    monitoring_only: bool,
+) -> None:
+    if monitoring_only and (user_item.is_superuser or user_item.checklistAll_permission == 1):
+        raise HTTPException(
+            status_code=422,
+            detail="Monitoring-only access cannot be combined with administrator or IT permissions",
+        )
+
+
 @router.post(
     "/admin",
     response_model=users.User,
@@ -119,6 +130,7 @@ def admin_create_user(
     db: DatabaseSession,
     manager: AdminUser,
 ):
+    _validate_monitoring_permissions(user_item, user_item.monitoring_only)
     if user_crud.get_user_by_username(db, user_item.username):
         raise HTTPException(status_code=409, detail="Username already registered")
     _validate_user_department(db, user_item.department_id)
@@ -136,6 +148,10 @@ def admin_update_user(
     db_user = user_crud.get_user(db, user_id)
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    monitoring_only = user_item.monitoring_only
+    if monitoring_only is None:
+        monitoring_only = db_user.monitoring_only
+    _validate_monitoring_permissions(user_item, monitoring_only)
     duplicate = user_crud.get_user_by_username(db, user_item.username)
     if duplicate is not None and duplicate.id != user_id:
         raise HTTPException(status_code=409, detail="Username already registered")
@@ -224,7 +240,7 @@ def login(data: LoginForm, db: DatabaseSession, response: Response):
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(db: DatabaseSession, user: CurrentUser) -> None:
+def logout(db: DatabaseSession, user: AuthenticatedUser) -> None:
     db_user = db.get(UserModel, user.id)
     if db_user is not None:
         db_user.auth_version = (db_user.auth_version or 0) + 1

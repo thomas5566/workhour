@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { canAccessPath, getAccessRole } from "../src/router";
+import router, { canAccessPath, getAccessRole } from "../src/router";
+import store from "../src/store";
 
 describe("role-based route access", () => {
   it("limits general and IT users while preserving administrator access", () => {
@@ -32,6 +33,27 @@ describe("role-based route access", () => {
     expect(getAccessRole(account(false, 0))).toBe("general");
     expect(getAccessRole(account(false, 1))).toBe("it");
     expect(getAccessRole(account(true, 0))).toBe("admin");
+  });
+
+  it("redirects monitoring-only accounts to monitoring from any other page", async () => {
+    store.commit("LogIn", {
+      token: "viewer-token",
+      expiration: new Date().toISOString(),
+      monitoring_only: true,
+    });
+    window.sessionStorage.setItem("token", "viewer-token");
+    try {
+      expect(getAccessRole()).toBe("monitoring");
+      await router.push("/login");
+      expect(router.currentRoute.value.path).toBe("/monitoring");
+      for (const path of ["/home", "/serverlist", "/user-management", "/workhour/123"]) {
+        expect(canAccessPath(path, "monitoring")).toBe(false);
+        await router.push(path);
+        expect(router.currentRoute.value.path).toBe("/monitoring");
+      }
+    } finally {
+      store.commit("LogOut");
+    }
   });
 
   it("shows camera credential reveal only to IT users and administrators", () => {

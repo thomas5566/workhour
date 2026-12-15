@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..auth import login_manager, require_manager
+from ..auth import require_manager, require_workhour_access
 from ..repository import department_crud
 from ..schemas import departments
 from .dependencies import DatabaseSession, PositivePathId
@@ -10,7 +10,7 @@ router = APIRouter(
     tags=["Department"],
     # Department names are internal organization metadata. Protecting the
     # router also keeps future department endpoints authenticated by default.
-    dependencies=[Depends(login_manager)],
+    dependencies=[Depends(require_workhour_access)],
 )
 
 

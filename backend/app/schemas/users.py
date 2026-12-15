@@ -41,6 +41,7 @@ class UserAdminCreate(UserCreate):
     is_active: bool = True
     is_superuser: bool = False
     checklistAll_permission: int = Field(default=0, ge=0, le=1)
+    monitoring_only: bool = False
 
 
 class UserAdminUpdate(BaseModel):
@@ -51,6 +52,7 @@ class UserAdminUpdate(BaseModel):
     is_active: bool = True
     is_superuser: bool = False
     checklistAll_permission: int = Field(default=0, ge=0, le=1)
+    monitoring_only: bool | None = None
 
     @field_validator("password")
     @classmethod
@@ -86,6 +88,7 @@ class User(BaseModel):
     is_active: bool = True
     is_superuser: bool = False
     checklistAll_permission: int = 0
+    monitoring_only: bool = False
     department_id: int | None = None
     department: Department | None = None
 

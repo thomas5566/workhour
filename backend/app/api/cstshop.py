@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from ..auth import login_manager, require_manager
+from ..auth import require_manager, require_workhour_access
 from ..repository import cstshop_crud, task_crud
 from ..schemas import cstshop
 from .dependencies import DatabaseSession, PageLimit, PageOffset, PositivePathId
@@ -10,7 +10,7 @@ from .dependencies import DatabaseSession, PageLimit, PageOffset, PositivePathId
 router = APIRouter(
     prefix="/cstshop",
     tags=["CstShop"],
-    dependencies=[Depends(login_manager)],
+    dependencies=[Depends(require_workhour_access)],
 )
 
 

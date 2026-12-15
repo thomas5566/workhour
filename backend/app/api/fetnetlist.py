@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from ..auth import login_manager
+from ..auth import require_workhour_access
 from ..repository import branch_crud, fetnetlist_crud
 from ..schemas import fetnetlist
 from ..schemas.common import MessageResponse
@@ -16,7 +16,7 @@ from .dependencies import (
 router = APIRouter(
     prefix="/fetnetlist",
     tags=["FetnetList"],
-    dependencies=[Depends(login_manager)],
+    dependencies=[Depends(require_workhour_access)],
 )
 
 

@@ -759,6 +759,9 @@ async def test_monitoring_only_account_access_and_role_changes(
         viewer = {"Authorization": f"Bearer {login['token']}"}
         for path in ("/api/monitoring/summary", "/api/monitoring/alert-logs"):
             assert (await client.get(path, headers=viewer)).status_code == 200
+        history = await client.get("/api/monitoring/pos303/history", headers=viewer)
+        assert history.status_code == 503
+        assert history.json()["detail"] == "目前無法取得 POS303 歷史紀錄。"
         for path in (
             "/api/workhour/workhours", "/api/task/", "/api/expen/expens", "/api/expentask/",
             "/api/department/", "/api/cstshop/", "/api/branchlist/", "/api/serverlist/",
@@ -788,6 +791,8 @@ async def test_monitoring_only_account_access_and_role_changes(
         general = {"Authorization": f"Bearer {login['token']}"}
         assert (await client.get("/api/workhour/workhours", headers=general)).status_code == 200
         assert (await client.get("/api/monitoring/summary", headers=general)).status_code == 403
+        history = await client.get("/api/monitoring/pos303/history", headers=general)
+        assert history.status_code == 403
 
 
 @pytest.mark.anyio

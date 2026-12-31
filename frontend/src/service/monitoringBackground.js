@@ -19,6 +19,7 @@ const emptySummary = () => ({
   nutanix: [],
   mssql: [],
   mssql_error: null,
+  pos303: null,
   problems: [],
 });
 
@@ -70,6 +71,8 @@ export function refreshMonitoring({ foreground = false } = {}) {
       return true;
     })
     .catch((error) => {
+      // 連線中斷時清除舊的 POS303 狀態，避免繼續顯示正常。
+      monitoringState.summary.pos303 = null;
       monitoringState.criticalProblemCount = 0;
       monitoringState.errorMessage = error.response?.status === 403
         ? "此帳號沒有查看基礎設施監控的權限。"

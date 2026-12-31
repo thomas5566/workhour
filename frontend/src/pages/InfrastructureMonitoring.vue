@@ -21,7 +21,7 @@
     </div>
 
     <div class="summary-strip">
-      <span class="status-dot" :class="`status-${summary.status}`"></span>
+      <span class="status-dot" :class="errorMessage ? 'status-unconfigured' : `status-${summary.status}`"></span>
       <div>
         <strong>{{ overallLabel }}</strong>
         <small>最後更新：{{ formattedCheckedAt }}</small>
@@ -210,6 +210,7 @@
 
     <BranchPeplinkMonitoring v-if="activeTab === 'branch-peplinks'" :devices="summary.branch_peplinks || []" :error="summary.branch_peplinks_error || ''" />
     <MssqlMonitoring v-if="activeTab === 'mssql'" :servers="summary.mssql || []" :error="summary.mssql_error || ''" />
+    <Pos303Monitoring v-if="activeTab === 'pos303'" :health="summary.pos303" :checked-at="summary.checked_at" />
     <AlertLogHistory v-if="activeTab === 'logs'" />
 
     <section v-if="activeTab === 'nutanix'" class="firewall-section" aria-labelledby="nutanix-title">
@@ -339,6 +340,7 @@ import {
 } from "@/service/monitoringBackground";
 import { getResourceUtilizationClass } from "@/utils/monitoringAlerts";
 import MssqlMonitoring from "@/components/MssqlMonitoring.vue";
+import Pos303Monitoring from "@/components/Pos303Monitoring.vue";
 import BranchPeplinkMonitoring from "@/components/BranchPeplinkMonitoring.vue";
 import MonitoringSampleTime from "@/components/MonitoringSampleTime.vue";
 import AlertLogHistory from "@/components/AlertLogHistory.vue";
@@ -346,7 +348,7 @@ import AlertLogHistory from "@/components/AlertLogHistory.vue";
 export default {
   name: "InfrastructureMonitoring",
   components: {
-    MssqlMonitoring, BranchPeplinkMonitoring, MonitoringSampleTime, AlertLogHistory,
+    MssqlMonitoring, Pos303Monitoring, BranchPeplinkMonitoring, MonitoringSampleTime, AlertLogHistory,
   },
   data() {
     return {
@@ -375,6 +377,7 @@ export default {
         { id: "servers", label: "VM Server", icon: "fas fa-server", count: this.summary.servers.length },
         { id: "synology-nas", label: "Synology NAS", icon: "fas fa-hard-drive", count: (this.summary.synology_nas || []).length },
         { id: "mssql", label: "MSSQL", icon: "fas fa-database", count: (this.summary.mssql || []).length },
+        { id: "pos303", label: "POS303", icon: "fas fa-cash-register", count: null },
         { id: "nutanix", label: "Nutanix", icon: "fas fa-cubes", count: this.summary.nutanix.length },
         { id: "problems", label: "警告事件", icon: "fas fa-exclamation-triangle", count: this.summary.problems.length },
         { id: "logs", label: "告警紀錄", icon: "fas fa-history", count: null },
@@ -387,6 +390,7 @@ export default {
       return this.tabs.filter((tab) => ["problems", "logs"].includes(tab.id));
     },
     overallLabel() {
+      if (this.errorMessage) return "狀態未知";
       return {
         ok: "所有已設定的服務皆正常",
         degraded: "部分服務需要注意",

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -8,8 +8,13 @@ from app.auth import MonitoringUser
 from app.core.config import settings
 from app.repository.alert_log_crud import get_alert_logs
 from app.schemas.alert_logs import AlertLog, AlertLogPage
-from app.schemas.monitoring import MonitoringSummary
-from app.services.monitoring import build_monitoring_summary
+from app.schemas.monitoring import MonitoringSummary, Pos303HistoryRow
+from app.services.monitoring import (
+    POS303_ERRORS,
+    TAIPEI,
+    build_monitoring_summary,
+    get_pos303_history,
+)
 
 router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
 
@@ -18,6 +23,18 @@ router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
 def get_monitoring_summary(_: MonitoringUser) -> MonitoringSummary:
     """Return a sanitized, read-only infrastructure health snapshot."""
     return build_monitoring_summary(settings)
+
+
+@router.get("/pos303/history", response_model=list[Pos303HistoryRow])
+def list_pos303_history(_: MonitoringUser, day: date | None = None) -> list[Pos303HistoryRow]:
+    """依台灣日期讀取 POS303 取樣紀錄，僅限已授權的監控使用者。"""
+    today = datetime.now(TAIPEI).date()
+    if day and (day.year < 1970 or day > today):
+        raise HTTPException(status_code=422, detail="請選擇有效的歷史日期。")
+    try:
+        return get_pos303_history(settings, day or today)
+    except POS303_ERRORS:
+        raise HTTPException(status_code=503, detail="目前無法取得 POS303 歷史紀錄。") from None
 
 
 @router.get("/alert-logs", response_model=AlertLogPage)

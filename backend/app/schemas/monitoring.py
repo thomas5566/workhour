@@ -113,6 +113,32 @@ class MssqlHealth(BaseModel):
     problems: list[MonitoringProblem] = Field(default_factory=list)
 
 
+Pos303Status = Literal["ok", "abnormal", "stale", "waiting", "off_hours", "unknown"]
+
+
+class Pos303Event(BaseModel):
+    event_id: str
+    occurred_at: datetime
+    severity: int = Field(ge=0, le=5)
+    message: str
+
+
+class Pos303Health(BaseModel):
+    status: Pos303Status = "unknown"
+    states: dict[str, Pos303Status] = Field(default_factory=dict)
+    sampled_at: dict[str, datetime] = Field(default_factory=dict)
+    last_updated_at: datetime | None = None
+    summary: str | None = None
+    problems: list[Pos303Event] = Field(default_factory=list)
+    error: str | None = None
+
+
+class Pos303HistoryRow(BaseModel):
+    sampled_at: datetime
+    values: dict[str, Literal[0, 1] | None] = Field(default_factory=dict)
+    summary: str | None = None
+
+
 class MonitoringSummary(BaseModel):
     status: IntegrationState
     checked_at: datetime
@@ -127,4 +153,5 @@ class MonitoringSummary(BaseModel):
     nutanix: list[NetworkDeviceHealth] = Field(default_factory=list)
     mssql: list[MssqlHealth] = Field(default_factory=list)
     mssql_error: str | None = None
+    pos303: Pos303Health = Field(default_factory=Pos303Health)
     problems: list[MonitoringProblem] = Field(default_factory=list)

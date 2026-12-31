@@ -536,6 +536,16 @@ export function getMonitoringSummaryAPI({ background = false, silent = false } =
   });
 }
 
+export function getPos303HistoryAPI(day) {
+  return axios({
+    url: "/monitoring/pos303/history",
+    method: "get",
+    params: { day },
+    background: true,
+    silent: true,
+  });
+}
+
 export function getMonitoringAlertLogsAPI(params = {}) {
   return axios({
     url: "/monitoring/alert-logs",

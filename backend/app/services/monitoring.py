@@ -4,7 +4,7 @@ import math
 import re
 import socket
 import ssl
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from time import perf_counter
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -21,6 +21,10 @@ from app.schemas.monitoring import (
     MssqlHealth,
     MssqlMetric,
     NetworkDeviceHealth,
+    Pos303Event,
+    Pos303Health,
+    Pos303HistoryRow,
+    Pos303Status,
     ServerHealth,
 )
 
@@ -1756,6 +1760,162 @@ def get_mssql_health(settings: Settings) -> list[MssqlHealth]:
     return sorted(grouped.values(), key=lambda group: (group.name, group.instance))
 
 
+POS303_HOST = "CST-POS303"
+POS303_ITEMS = ("stores", "bat", "erp", "line", "summary")
+# 台灣全年採用 UTC+8，容器與開發電腦的本機時區不影響判斷。
+TAIPEI = timezone(timedelta(hours=8))
+POS303_ERRORS = (OSError, ValueError, TypeError, KeyError, OverflowError)
+
+
+def _pos303_rows(settings: Settings, method: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    rows, _ = _zabbix_call(settings, method, params)
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid POS303 response")
+    return rows
+
+
+def _pos303_items(settings: Settings) -> tuple[str, dict[str, dict[str, Any]]]:
+    """只讀取指定主機及五個已知項目，避免同名顯示名稱或其他項目混入。"""
+    if not settings.ZABBIX_URL or not settings.ZABBIX_TOKEN:
+        raise ValueError("POS303 monitoring is unconfigured")
+    hosts = _pos303_rows(settings, "host.get", {
+        "output": ["hostid", "host", "status"],
+        "filter": {"host": [POS303_HOST], "status": 0},
+    })
+    if len(hosts) != 1 or hosts[0]["host"] != POS303_HOST or str(hosts[0]["status"]) != "0":
+        raise ValueError("POS303 host unavailable")
+    host_id = str(hosts[0]["hostid"])
+    keys = {f"pos303.{key}": key for key in POS303_ITEMS}
+    rows = _pos303_rows(settings, "item.get", {
+        "hostids": [host_id],
+        "filter": {"key_": list(keys)},
+        "output": ["itemid", "hostid", "key_", "value_type", "status", "state",
+                   "lastclock", "lastvalue"],
+    })
+    items = {
+        keys[row["key_"]]: row for row in rows
+        if str(row["hostid"]) == host_id and row["key_"] in keys
+    }
+    if not items:
+        raise ValueError("POS303 items unavailable")
+    return host_id, items
+
+
+def _pos303_value(key: str, raw: Any) -> int | str | None:
+    if key == "summary":
+        return raw.strip() if isinstance(raw, str) and raw.strip() else None
+    try:
+        number = float(raw)
+    except (ValueError, TypeError):
+        return None
+    return int(number) if number in (0, 1) else None
+
+
+def _pos303_status(
+    now: datetime, sampled_at: datetime | None, value: int | str | None,
+) -> Pos303Status:
+    local = now.astimezone(TAIPEI)
+    start = datetime.combine(local.date(), time(8, 15), TAIPEI)
+    if local < start or local.time() >= time(23, 56):
+        return "off_hours"
+    if sampled_at and sampled_at > now:
+        return "unknown"
+    # 前一天的最後一筆不能當成今日首次回報，08:30 起才判斷逾時。
+    if sampled_at is None or sampled_at < start:
+        return "waiting" if local.time() < time(8, 30) else "stale"
+    if now - sampled_at > timedelta(minutes=15):
+        return "stale"
+    if value is None:
+        return "unknown"
+    return "abnormal" if value == 1 else "ok"
+
+
+def get_pos303_health(settings: Settings, now: datetime | None = None) -> Pos303Health:
+    """逐項判斷最新取樣，另列出同一主機所有未恢復的 Zabbix 事件。"""
+    try:
+        host_id, items = _pos303_items(settings)
+        events = _pos303_rows(settings, "problem.get", {
+            "hostids": [host_id], "recent": False, "suppressed": False,
+            "output": ["eventid", "name", "severity", "clock", "r_eventid"],
+            "sortfield": "eventid", "sortorder": "DESC",
+        })
+        now = now or datetime.now(UTC)
+        health = Pos303Health(problems=[
+            Pos303Event(
+                event_id=str(event["eventid"]), message=event["name"],
+                severity=int(event["severity"]),
+                occurred_at=datetime.fromtimestamp(int(event["clock"]), UTC),
+            )
+            for event in events if str(event.get("r_eventid", "0")) == "0"
+        ])
+        for key in POS303_ITEMS:
+            item = items.get(key)
+            if not item or str(item["status"]) != "0" or str(item["state"]) != "0":
+                health.states[key] = "unknown"
+                continue
+            sample = _item_sample_time(item)
+            value = _pos303_value(key, item.get("lastvalue"))
+            health.states[key] = _pos303_status(now, sample, value)
+            if sample and sample <= now:
+                health.sampled_at[key] = sample
+                if key == "summary" and isinstance(value, str):
+                    health.summary = value
+        health.last_updated_at = _latest_sample(health.sampled_at)
+        # 單一項目過期或異常時，其他項目的新取樣不能掩蓋它。
+        priority: tuple[Pos303Status, ...] = (
+            "abnormal", "stale", "unknown", "waiting", "off_hours", "ok",
+        )
+        health.status = next(status for status in priority if status in health.states.values())
+        if health.status == "ok" and any(event.severity >= 2 for event in health.problems):
+            health.status = "abnormal"
+        return health
+    except POS303_ERRORS:
+        return Pos303Health(error="無法取得 POS303 監控資料，請確認 Zabbix 連線及主機讀取權限。")
+
+
+def get_pos303_history(settings: Settings, day: date) -> list[Pos303HistoryRow]:
+    """依台灣日期分組查詢歷史，相同五分鐘區間取各項最新值，不跨區間補值。"""
+    host_id, items = _pos303_items(settings)
+    start = int(datetime.combine(day, time.min, TAIPEI).timestamp())
+    end = start + 86400
+    groups: dict[int, dict[str, str]] = {}
+    for key, item in items.items():
+        value_type = int(item["value_type"])
+        if value_type not in ({1, 2, 4} if key == "summary" else {0, 3}):
+            raise ValueError("Unsupported POS303 history type")
+        groups.setdefault(value_type, {})[str(item["itemid"])] = key
+    records: dict[int, Pos303HistoryRow] = {}
+    for value_type, keys in groups.items():
+        # 每日每項預期最多 288 筆，額外保留重送空間並偵測截斷。
+        limit = 576 * len(keys) + 1
+        rows = _pos303_rows(settings, "history.get", {
+            "hostids": [host_id], "itemids": list(keys), "history": value_type,
+            "output": ["itemid", "clock", "ns", "value"],
+            "time_from": start, "time_till": end - 1,
+            "sortfield": ["clock", "ns"], "sortorder": "DESC", "limit": limit,
+        })
+        if len(rows) >= limit:
+            raise ValueError("POS303 history exceeds daily limit")
+        for row in rows:
+            clock = int(row["clock"])
+            key = keys.get(str(row["itemid"]))
+            if key is None or not start <= clock < end:
+                continue
+            slot = (clock - start) // 300
+            sample = datetime.fromtimestamp(clock, UTC)
+            if slot not in records:
+                records[slot] = Pos303HistoryRow(sampled_at=sample)
+            record = records[slot]
+            record.sampled_at = max(record.sampled_at, sample)
+            value = _pos303_value(key, row["value"])
+            if key == "summary":
+                if record.summary is None and isinstance(value, str):
+                    record.summary = value
+            elif key not in record.values:
+                record.values[key] = value if isinstance(value, int) else None
+    return [records[slot] for slot in sorted(records, reverse=True)]
+
+
 def build_monitoring_summary(settings: Settings) -> MonitoringSummary:
     integrations = [check_zabbix(settings)]
     firewalls = get_fortigate_health(settings)
@@ -1795,6 +1955,11 @@ def build_monitoring_summary(settings: Settings) -> MonitoringSummary:
         # An API failure must not look like zero healthy SQL servers.
         mssql = []
         mssql_error = _connection_failure_message("MSSQL monitoring", error)
+    pos303 = (
+        get_pos303_health(settings)
+        if integrations[0].status == "ok"
+        else Pos303Health(error="Zabbix 目前無法提供 POS303 監控資料。")
+    )
     states = {integration.status for integration in integrations}
     resources = [
         *firewalls, *servers, *peplinks, *branch_peplinks,
@@ -1807,6 +1972,9 @@ def build_monitoring_summary(settings: Settings) -> MonitoringSummary:
         or mssql_error
         or branch_peplinks_error
         or synology_nas_error
+        or pos303.status in {"abnormal", "stale"}
+        or (pos303.status == "unknown" and integrations[0].status == "ok")
+        or any(event.severity >= 2 for event in pos303.problems)
     ):
         overall = "degraded"
     elif states == {"unconfigured"}:
@@ -1827,5 +1995,6 @@ def build_monitoring_summary(settings: Settings) -> MonitoringSummary:
         nutanix=nutanix,
         mssql=mssql,
         mssql_error=mssql_error,
+        pos303=pos303,
         problems=problems,
     )

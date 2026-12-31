@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -18,7 +19,7 @@ START = datetime(2026, 12, 16, 8, 15, tzinfo=monitoring.TAIPEI)
 def settings():
     return Settings(
         DATABASE_URL="sqlite://", SECRET_KEY="test-secret-key-that-is-at-least-32-characters",
-        ZABBIX_URL="https://zabbix.example/api_jsonrpc.php", ZABBIX_TOKEN="private-token",
+        ZABBIX_URL="https://zabbix.example/api_jsonrpc.php", ZABBIX_TOKEN=uuid4().hex,
         _env_file=None,
     )
 

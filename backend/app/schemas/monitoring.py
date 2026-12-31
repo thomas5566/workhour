@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 IntegrationState = Literal["ok", "degraded", "unconfigured"]
+SEVERITY_LABELS = {0: "未分類", 1: "資訊", 2: "Warning", 3: "Average", 4: "High", 5: "Disaster"}
 
 
 class IntegrationHealth(BaseModel):

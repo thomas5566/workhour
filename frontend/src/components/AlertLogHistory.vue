@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">DURABLE ALERT HISTORY</p>
         <h2 id="alert-history-title">告警紀錄</h2>
-        <small>High 等級以上，以及 FortiGate SD-WAN 網路品質 Warning</small>
+        <small>收錄 High 等級以上及 FortiGate SD-WAN 網路品質 Warning，保留後續降級紀錄</small>
       </div>
       <span>共 {{ total }} 筆</span>
     </header>
@@ -40,7 +40,7 @@
             <td>{{ item.message }}</td>
             <td>{{ formatDate(item.occurred_at) }}</td>
             <td>{{ formatDate(item.last_observed_at) }}</td>
-            <td>{{ item.resolved_at ? `已恢復 ${formatDate(item.resolved_at)}` : "持續中" }}</td>
+            <td>{{ alertStatus(item) }}</td>
           </tr>
         </tbody>
       </table>
@@ -122,6 +122,10 @@ export default {
       this.offset += this.limit;
       this.load();
     },
+    alertStatus(item) {
+      if (item.resolved_at) return `已恢復 ${this.formatDate(item.resolved_at)}`;
+      return item.status === "downgraded" ? "已降級 · 尚未恢復" : "持續中";
+    },
     formatDate(value) {
       if (!value) return "—";
       return new Intl.DateTimeFormat("zh-TW", {
@@ -149,6 +153,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: .8rem; border-bottom: 1px solid #e0e7f0; text-align: left; vertical-align: top; white-space: nowrap; }
 td:nth-child(4) { min-width: 280px; white-space: normal; }
 .severity { display: inline-block; padding: .2rem .5rem; border-radius: 999px; color: white; }
+.severity-0, .severity-1 { background: #536781; }
 .severity-2 { background: #d99a00; }
 .severity-3 { background: #e66a1f; }
 .severity-4 { background: #e12d39; }

@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 
 from app.core.config import Settings
 from app.schemas.monitoring import (
+    SEVERITY_LABELS,
     BranchPeplinkHealth,
     FirewallHealth,
     IntegrationHealth,
@@ -1410,7 +1411,40 @@ def get_branch_peplink_health(settings: Settings) -> list[BranchPeplinkHealth]:
     return result
 
 
-SEVERITY_LABELS = {2: "Warning", 3: "Average", 4: "High", 5: "Disaster"}
+def get_alert_event_states(
+    settings: Settings, event_ids: list[str],
+) -> dict[str, tuple[int, datetime | None]]:
+    """只查已收錄的事件。原事件消失或缺少恢復時間時，不推定已恢復。"""
+    if not event_ids:
+        return {}
+    events, _ = _zabbix_call(settings, "event.get", {
+        "eventids": event_ids, "source": 0, "object": 0, "value": 1,
+        "output": ["eventid", "severity", "r_eventid"],
+    })
+    recovery_ids = [
+        str(row["r_eventid"]) for row in events if int(row["r_eventid"]) > 0
+    ]
+    recovered_at = {}
+    if recovery_ids:
+        recoveries, _ = _zabbix_call(settings, "event.get", {
+            "eventids": recovery_ids, "source": 0, "object": 0, "value": 0,
+            "output": ["eventid", "clock"],
+        })
+        recovered_at = {
+            str(row["eventid"]): datetime.fromtimestamp(int(row["clock"]), UTC)
+            for row in recoveries if int(row["clock"]) > 0
+        }
+    states = {}
+    for row in events:
+        event_id = str(row["eventid"])
+        severity = int(row["severity"])
+        recovery_id = str(row["r_eventid"])
+        if event_id not in event_ids or severity not in SEVERITY_LABELS:
+            continue
+        if recovery_id != "0" and recovery_id not in recovered_at:
+            continue
+        states[event_id] = (severity, recovered_at.get(recovery_id))
+    return states
 
 
 def _get_zabbix_problems(

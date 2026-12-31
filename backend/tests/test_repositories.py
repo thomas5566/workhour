@@ -24,6 +24,7 @@ from app.repository import (
     user_crud,
     workhour_crud,
 )
+from app.schemas.alert_logs import AlertLog
 from app.schemas.allfull import (
     ExpenditureFull,
     ExpenTaskFull,
@@ -439,6 +440,58 @@ def test_alert_log_repository_keeps_only_high_and_deduplicates(db: Session) -> N
     assert records[0].resolved_at is None
 
 
+def test_zabbix_downgrade_reupgrade_and_confirmed_recovery(db: Session) -> None:
+    start = datetime(2026, 12, 31, 7, 22, 53, tzinfo=UTC)
+    event = _problem("433535", 4, start, message="POS303：ERP 匯入或排程檢查異常")
+    sync = alert_log_crud.synchronize_alert_logs
+    assert sync(db, [event], start) == 1
+    original = db.scalar(select(MonitoringAlertLog))
+    assert original is not None
+    original_id = original.id
+    sync(db, [], start + timedelta(minutes=1), event_states={})
+    assert original.resolved_at is None
+    assert original.severity == 4
+    sync(db, [], start + timedelta(minutes=2), event_states={"433535": (0, None)})
+    assert original.resolved_at is None
+    assert original.severity == 0
+    assert original.severity_label == "已降級"
+    assert AlertLog.model_validate(original).status == "downgraded"
+    assert AlertLog.model_validate(original).severity_label == "未分類"
+    assert sync(db, [event], start + timedelta(minutes=3)) == 0
+    assert original.severity == 4
+    assert original.severity_label == "High"
+    recovered = start + timedelta(minutes=4)
+    sync(db, [], start + timedelta(minutes=5), event_states={"433535": (4, recovered)})
+    assert original.resolved_at == recovered.replace(tzinfo=None)
+    assert AlertLog.model_validate(original).status == "resolved"
+    assert original.occurred_at == start.replace(tzinfo=None)
+    assert original.id == original_id
+    assert sync(db, [_problem("433536", 4, recovered)], recovered) == 1
+    assert len(list(db.scalars(select(MonitoringAlertLog)))) == 2
+
+
+def test_zabbix_legacy_duplicate_uses_first_id_and_counts_once(db: Session) -> None:
+    start = datetime(2026, 12, 31, 7, 22, 53, tzinfo=UTC)
+    event = _problem("433535", 4, start)
+    alert_log_crud.synchronize_alert_logs(db, [event], start)
+    first = db.scalar(select(MonitoringAlertLog))
+    assert first is not None
+    first.resolved_at = start + timedelta(minutes=1)
+    db.add(MonitoringAlertLog(
+        event_key=first.event_key, event_id=first.event_id, source="zabbix",
+        severity=4, severity_label="High", host_name=first.host_name,
+        message=first.message, occurred_at=start, last_observed_at=start,
+    ))
+    db.commit()
+    assert alert_log_crud.synchronize_alert_logs(db, [event], start + timedelta(minutes=2)) == 0
+    rows, total = alert_log_crud.get_alert_logs(
+        db, date_from=None, date_to=None, message=None, offset=0, limit=1,
+    )
+    assert total == 1
+    assert rows == [first]
+    assert first.resolved_at is None
+
+
 def test_alert_log_repository_keeps_explicitly_approved_warning(db: Session) -> None:
     occurred_at = datetime(2026, 11, 16, 2, 0, tzinfo=UTC)
 
@@ -458,13 +511,14 @@ def test_alert_log_repository_keeps_explicitly_approved_warning(db: Session) -> 
 
 def test_alert_log_repository_closes_and_records_recurrence(db: Session) -> None:
     occurred_at = datetime(2026, 10, 2, 2, 0, tzinfo=UTC)
+    local = _problem("42", 5, occurred_at).model_copy(update={"source": "workhour"})
     alert_log_crud.synchronize_alert_logs(
-        db, [_problem("42", 5, occurred_at)], occurred_at
+        db, [local], occurred_at
     )
     alert_log_crud.synchronize_alert_logs(db, [], occurred_at + timedelta(minutes=1))
     alert_log_crud.synchronize_alert_logs(
         db,
-        [_problem("42", 5, occurred_at + timedelta(minutes=2))],
+        [local.model_copy(update={"occurred_at": occurred_at + timedelta(minutes=2)})],
         occurred_at + timedelta(minutes=2),
     )
 

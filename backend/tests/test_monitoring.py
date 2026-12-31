@@ -439,6 +439,26 @@ def test_high_problem_collection_is_unbounded_and_includes_all_hosts(monkeypatch
     assert result[0].host_name == "FortiGate, VM-01"
 
 
+def test_alert_event_states_require_zabbix_recovery_clock(monkeypatch) -> None:
+    settings = Settings(**BASE_SETTINGS, _env_file=None)
+
+    def fake_call(_, method, params):
+        assert method == "event.get"
+        if params["value"] == 1:
+            return [
+                {"eventid": "1", "severity": "0", "r_eventid": "0"},
+                {"eventid": "2", "severity": "4", "r_eventid": "10"},
+                {"eventid": "3", "severity": "4", "r_eventid": "11"},
+            ], 1
+        assert params["eventids"] == ["10", "11"]
+        return [{"eventid": "10", "clock": "1700000000"}], 1
+
+    monkeypatch.setattr(monitoring, "_zabbix_call", fake_call)
+    assert monitoring.get_alert_event_states(settings, ["1", "2", "3", "4"]) == {
+        "1": (0, None), "2": (4, datetime.fromtimestamp(1700000000, UTC)),
+    }
+
+
 def test_durable_alerts_add_only_fortigate_sdwan_quality_warning(monkeypatch) -> None:
     settings = Settings(
         **BASE_SETTINGS,

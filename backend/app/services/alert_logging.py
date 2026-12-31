@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from app.core.config import settings
 from app.database import SessionLocal
-from app.repository.alert_log_crud import synchronize_alert_logs
+from app.repository.alert_log_crud import pending_zabbix_events, synchronize_alert_logs
 from app.services import monitoring
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,9 @@ def collect_alert_logs_once() -> int:
     observed_at = datetime.now(UTC)
 
     with SessionLocal() as db:
-        return synchronize_alert_logs(db, problems, observed_at)
+        pending = pending_zabbix_events(db, problems)
+        states = monitoring.get_alert_event_states(settings, pending)
+        return synchronize_alert_logs(db, problems, observed_at, event_states=states)
 
 
 async def run_alert_log_collector(stop_event: asyncio.Event) -> None:
